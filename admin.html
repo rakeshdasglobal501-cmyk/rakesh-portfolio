@@ -1,0 +1,182 @@
+
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rakesh Das | Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090909;color:#f5f1e8;font-family:"DM Sans","Noto Sans Bengali",sans-serif;padding:24px}
+.wrap{max-width:760px;margin:30px auto}
+.box{background:#111;border:1px solid #5b4827;border-radius:16px;padding:24px;margin:18px 0}
+h1,h2{color:#d6b36a}
+label{display:block;margin:14px 0 6px}
+input,textarea{width:100%;padding:13px;background:#080808;color:white;border:1px solid #5b4827;border-radius:8px;font:inherit}
+textarea{min-height:150px}
+button{background:#d6b36a;color:#090909;border:0;padding:12px 20px;border-radius:8px;font-weight:700;margin:12px 8px 0 0}
+button.secondary{background:transparent;color:#d6b36a;border:1px solid #d6b36a}
+.muted{color:#aaa}
+.hidden{display:none}
+.postrow{padding:14px;border-bottom:1px solid #333}
+.status{color:#d6b36a;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main class="wrap">
+<a href="./index.html" style="color:#d6b36a">← ওয়েবসাইটে ফিরে যাও</a>
+<h1>Rakesh Das — Admin</h1>
+<p class="muted">শুধু নিজের অ্যাকাউন্ট দিয়ে প্রবেশ করে লেখা ও ছবি প্রকাশ করুন।</p>
+
+<section id="setup" class="box">
+<h2>প্রথমবার সেটআপ</h2>
+<p>Supabase project URL ও anon/publishable key বসানোর পরই Admin চালু হবে।</p>
+<p class="status" id="configStatus"></p>
+</section>
+
+<section id="login" class="box hidden">
+<h2>Admin Login</h2>
+<label>ইমেইল</label>
+<input id="email" type="email" autocomplete="username">
+<label>পাসওয়ার্ড</label>
+<input id="password" type="password" autocomplete="current-password">
+<button id="loginBtn">Login</button>
+<p id="loginMsg" class="status"></p>
+</section>
+
+<section id="editor" class="box hidden">
+<div style="display:flex;justify-content:space-between;align-items:center">
+<h2>নতুন পোস্ট</h2>
+<button class="secondary" id="logoutBtn">Logout</button>
+</div>
+<label>শিরোনাম</label>
+<input id="title" placeholder="যেমন: মহান বিজয় দিবস">
+<label>লেখা / স্ট্যাটাস</label>
+<textarea id="body" placeholder="তোমার ভাবনা বা শুভেচ্ছা বার্তা লিখো..."></textarea>
+<label>ছবি (ঐচ্ছিক)</label>
+<input id="photo" type="file" accept="image/*">
+<button id="publishBtn">Publish Post</button>
+<p id="publishMsg" class="status"></p>
+<h2>প্রকাশিত পোস্ট</h2>
+<div id="myPosts"></div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL='https://yrahbivagteskwkbxwhv.supabase.co';
+const SUPABASE_ANON_KEY='sb_publishable_Lnte4N9ZH9jPAaYLRjVVGg_EFALmQnn';
+let db=null,user=null;
+
+const $=id=>document.getElementById(id);
+const configured=!SUPABASE_URL.startsWith('YOUR_')&&!SUPABASE_ANON_KEY.startsWith('YOUR_');
+
+if(configured){
+db=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+$('setup').classList.add('hidden');
+$('login').classList.remove('hidden');
+db.auth.getSession().then(({data})=>{
+if(data.session){
+user=data.session.user;
+showEditor();
+}
+});
+}else{
+$('configStatus').textContent='এখনো Supabase URL ও Key যোগ করা হয়নি। README-BN.txt অনুসরণ করুন।';
+}
+
+$('loginBtn').onclick=async()=>{
+const {data,error}=await db.auth.signInWithPassword({
+email:$('email').value,
+password:$('password').value
+});
+$('loginMsg').textContent=error?error.message:'লগইন সফল';
+if(data.user){
+user=data.user;
+showEditor();
+}
+};
+
+$('logoutBtn').onclick=async()=>{
+await db.auth.signOut();
+user=null;
+$('editor').classList.add('hidden');
+$('login').classList.remove('hidden');
+};
+
+function showEditor(){
+$('login').classList.add('hidden');
+$('editor').classList.remove('hidden');
+loadPosts();
+}
+
+$('publishBtn').onclick=async()=>{
+if(!user)return;
+const title=$('title').value.trim();
+const body=$('body').value.trim();
+const file=$('photo').files[0];
+
+if(!title&&!body){
+$('publishMsg').textContent='শিরোনাম বা লেখা দিন।';
+return;
+}
+
+let image_url=null;
+$('publishMsg').textContent='প্রকাশ করা হচ্ছে...';
+
+try{
+if(file){
+const safe=file.name.replace(/[^a-zA-Z0-9._-]/g,'_');
+const path=user.id+'/'+Date.now()+'-'+safe;
+const up=await db.storage.from('post-images').upload(path,file,{upsert:false});
+if(up.error)throw up.error;
+const pub=db.storage.from('post-images').getPublicUrl(path);
+image_url=pub.data.publicUrl;
+}
+
+const {error}=await db.from('posts').insert({
+owner_id:user.id,title,body,image_url
+});
+if(error)throw error;
+
+$('title').value='';
+$('body').value='';
+$('photo').value='';
+$('publishMsg').textContent='পোস্ট প্রকাশিত হয়েছে।';
+loadPosts();
+}catch(e){
+$('publishMsg').textContent='সমস্যা: '+e.message;
+}
+};
+
+async function loadPosts(){
+const {data,error}=await db.from('posts').select('id,title,body,created_at').order('created_at',{ascending:false});
+if(error){
+$('myPosts').textContent=error.message;
+return;
+}
+$('myPosts').innerHTML=data.map(p=>`
+<div class="postrow">
+<b>${esc(p.title||'Untitled')}</b>
+<p class="muted">${new Date(p.created_at).toLocaleString()}</p>
+<button class="secondary" onclick="deletePost('${p.id}')">Delete</button>
+</div>
+`).join('')||'এখনো কোনো পোস্ট নেই।';
+}
+
+window.deletePost=async id=>{
+if(!confirm('এই পোস্টটি মুছবেন?'))return;
+const {error}=await db.from('posts').delete().eq('id',id);
+if(error)alert(error.message);
+else loadPosts();
+};
+
+function esc(s){
+return String(s||'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
+}
+</script>
+</body>
+</html>
